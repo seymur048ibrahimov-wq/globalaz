@@ -1,7 +1,7 @@
 // GlobalAz server v4 (premium mağaza: hesab, ünvanlar, rəylər, kuponlar, vitrin, statistika, ehtiyat nüsxə) — əsası v3 (Taobao ilə bire-bir: variant qiymətləri, stok, brend): mağaza + admin panel + kataloq + sifarişlər (addım tarixçəsi, Taobao agent). İşə salmaq: npm install && npm start
-const fs=require('fs'),path=require('path'),crypto=require('crypto'),express=require('express');
+const fs=require('fs'),path=require('path'),crypto=require('crypto'),express=require('express'),{anonymize}=require('./play');
 try{for(const l of fs.readFileSync(path.join(__dirname,'.env'),'utf8').split(/\r?\n/)){const m=l.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);if(m&&!(m[1] in process.env))process.env[m[1]]=m[2].replace(/^["']|["']$/g,'')}}catch{}
-const E=process.env,PORT=E.PORT||3000,PASS=E.ADMIN_PASSWORD||'admin123';
+const E=process.env,PORT=E.PORT||3000,PASS=E.ADMIN_PASSWORD||'';
 const cfg={rate:+E.CNY_AZN||0.24,usd:1.7,margin:E.MARGIN?+E.MARGIN:12,cargo:E.CARGO_PER_KG?+E.CARGO_PER_KG:6,cust:E.CUSTOMS?+E.CUSTOMS:5,ship:0,wa:E.WHATSAPP||'994500000000'};
 const F=path.join(E.DATA_DIR||path.join(__dirname,'data'),'db.json');fs.mkdirSync(path.dirname(F),{recursive:true});
 let db={products:[],orders:[]};try{db=JSON.parse(fs.readFileSync(F,'utf8'))}catch{}
@@ -305,6 +305,7 @@ app.get('/api/track/:no',(q,r)=>{const o=db.orders.find(x=>x.no===q.params.no);i
 
 // ---- Admin ----
 app.post('/api/login',rl(20,6e4),(q,r)=>{const f=fails[q.ip]||{n:0,t:0};if(f.n>=5&&Date.now()-f.t<9e5)return r.status(429).json({error:'Çox cəhd. 15 dəqiqə sonra yenidən yoxlayın'});
+ if(!db.pass&&!PASS)return r.status(503).json({error:'ADMIN_PASSWORD təyin olunmayıb (Render → Environment)'});
  const a=Buffer.from(H(q.body&&q.body.password)),b=Buffer.from(db.pass||H(PASS));
  if(!crypto.timingSafeEqual(a,b)){fails[q.ip]={n:f.n+1,t:Date.now()};return r.status(401).json({error:'Parol səhvdir'})}
  delete fails[q.ip];r.json({token:mk()})});
@@ -315,7 +316,7 @@ app.patch('/api/orders/:id',auth,(q,r)=>{const o=db.orders.find(x=>x.id===q.para
  if(b.track!=null&&s(b.track,80)!==(o.track||'')){o.track=s(b.track,80);hist(o,'track',o.track)}
  if(b.taobaoNo!=null&&s(b.taobaoNo,60)!==(o.taobaoNo||'')){o.taobaoNo=s(b.taobaoNo,60);hist(o,'taobao',o.taobaoNo,'Taobao sifariş nömrəsi')}
  if(b.agentSent===true&&!o.agentSent){o.agentSent=true;hist(o,'agent','sent','Sifariş Taobao agentinə göndərildi')}
- if(b.note!=null)o.note=s(b.note,300);if(b.cost!=null)o.cost=+b.cost||0;save();r.json({ok:true,order:o})});
+ if(b.note!=null)o.note=s(b.note,300);if(b.cost!=null)o.cost=+b.cost||0;if(o.delReq&&(o.status==='done'||o.status==='cancel'))anonymize(o);save();r.json({ok:true,order:o})});
 app.delete('/api/orders/:id',auth,(q,r)=>{db.orders=db.orders.filter(x=>x.id!==q.params.id);save();r.json({ok:true})});
 app.get('/api/admin/products',auth,(q,r)=>r.json({list:db.products}));
 const clean=b=>({link:canon(b.link),zh:s(b.zh,300),az:s(b.az,300),c:s(b.c,40)||'Digər',img:s(b.img,500),cny:+b.cny||0,kg:+b.kg||0.5,pr:+b.pr||0,desc:s(b.desc,2000),
@@ -383,7 +384,7 @@ const PUB=path.join(__dirname,'public');
 const page=n=>{for(const d of[PUB,__dirname]){try{const L=fs.readdirSync(d).map(f=>{const m=f.match(new RegExp('^'+n+'(\\d*)\\.html$'));return m&&{f,v:+m[1]||0}}).filter(Boolean).sort((a,b)=>b.v-a.v);if(L.length)return path.join(d,L[0].f)}catch{}}return null};
 const ICON='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB347"/><stop offset="1" stop-color="#FF5A00"/></linearGradient><radialGradient id="b" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#3a2410"/><stop offset="1" stop-color="#0b0b0d"/></radialGradient></defs><rect width="512" height="512" rx="112" fill="#0B0B0D"/><circle cx="256" cy="246" r="150" fill="url(#b)" stroke="url(#a)" stroke-width="14"/><path d="M106 246h300M256 96c50 45 50 255 0 300M256 96c-50 45-50 255 0 300M131 171c70 30 180 30 250 0M131 321c70-30 180-30 250 0" stroke="url(#a)" stroke-width="9" fill="none" opacity=".75"/><path d="M46 316c40 70 240 60 390-60 30-25 45-50 35-70" stroke="url(#a)" stroke-width="32" fill="none" stroke-linecap="round"/></svg>';
 app.get('/icon.svg',(q,r)=>{r.set('Cache-Control','public, max-age=86400');r.type('image/svg+xml').send(ICON)});
-app.get('/manifest.webmanifest',(q,r)=>r.type('application/manifest+json').send(JSON.stringify({name:'GlobalAz',short_name:'GlobalAz',description:'Dünya bir toxunuşla yaxındadır',start_url:'/',display:'standalone',background_color:'#0B0B0D',theme_color:'#0B0B0D',lang:'az',icons:[{src:'/icon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'}]})));
+require('./play')({app,getDb:()=>db,save,gUser,gcache,rl,pcfg,FB_KEY,isPersistFail:()=>persistFail});
 app.get('/healthz',(q,r)=>r.json({ok:true,v:'4.2',actor:AA,actor2:AA2,apify:!!AK,products:db.products.length,persist:{mode:FSA?'firestore':(E.APIFY_TOKEN?'apify':'disk-only'),ok:REMOTE?(remoteReady&&!persistFail):false,last:persistAt}}));
 app.get('/admin',(q,r)=>{const f=page('admin');f?r.sendFile(f):r.status(404).send('Admin səhifəsi tapılmadı')});
 app.get('/',(q,r)=>{const f=page('index');f?r.sendFile(f):r.status(404).send('Ana səhifə tapılmadı')});

@@ -7,7 +7,7 @@
 <meta name="description" content="GlobalAz — xaricin seçilmiş mağazalarından məhsullar: gömrük daxil sabit qiymət, qapınıza qədər çatdırılma.">
 <meta name="theme-color" content="#0B0B0D">
 <meta property="og:title" content="GlobalAz – Dünya bir toxunuşla yaxındadır"><meta property="og:type" content="website"><meta property="og:description" content="Gömrük daxil sabit qiymət, qapınıza qədər çatdırılma.">
-<link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png"><link rel="apple-touch-icon" href="/icons/apple-180.png"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -1145,6 +1145,8 @@ function renderAccount() {
     <div class="blk" style="margin:0;padding:16px;display:grid;gap:10px">
       <label class="opt"><input type="checkbox" id="thDark" ${document.documentElement.dataset.theme === 'dark' ? 'checked' : ''}><span>${ic('moon')} Gecə rejimi</span></label>
       <button class="ghost" data-act="logout">${ic('out')} Hesabdan çıx</button>
+      <a class="lk" href="/privacy" style="justify-self:center">Məxfilik siyasəti</a>
+      <button class="lk" data-act="delete-account" style="justify-self:center;color:var(--red)">${ic('trash')} Hesabı sil</button>
     </div>`;
   paintIcons($('acB'));
 }
@@ -1221,7 +1223,8 @@ function onAuthChanged() {
 function openInfo(key) {
   $('infoT').textContent = TITLES[key] || 'Məlumat';
   const txt = (S.store.pages && S.store.pages[key]) || DEFAULT_PAGES[key] || '';
-  $('infoB').innerHTML = `<p style="white-space:pre-line;margin:0;font-size:15px;line-height:1.7">${esc(txt.replace('{dmin}', S.store.dmin).replace('{dmax}', S.store.dmax))}</p>`;
+  $('infoB').innerHTML = `<p style="white-space:pre-line;margin:0;font-size:15px;line-height:1.7">${esc(txt.replace('{dmin}', S.store.dmin).replace('{dmax}', S.store.dmax))}</p>` +
+    (key === 'privacy' ? '<p><a class="lk" href="/privacy">Tam məxfilik siyasəti</a> · <a class="lk" href="/delete-account">Hesabı silmək</a></p>' : '');
   dlg('infoD');
 }
 function openTrack() {
@@ -1373,6 +1376,18 @@ async function action(name, el) {
     case 'save-profile': return saveProfile();
     case 'add-addr': return addAddress();
     case 'del-addr': { const list = (S.me.addr || []).filter((_, k) => k !== +el.dataset.k); return saveAddresses(list); }
+    case 'delete-account': {
+      if (!confirm('Hesabınız, ünvanlarınız, sevimliləriniz və rəyləriniz həmişəlik silinəcək. Davam edilsin?')) return;
+      el.disabled = true;
+      try {
+        clearTimeout(syncT);
+        const x = await api('/api/me', { method: 'DELETE', auth: true });
+        CART = []; FAV = []; LS.set('cart', CART); LS.set('fav', FAV);
+        signOutLocal(true); dlg('acD').close();
+        toast(x.waiting ? 'Hesab silindi. Yoldakı sifarişin məlumatı çatdırılandan sonra silinəcək' : 'Hesabınız silindi');
+      } catch (e) { toast(e.message, 'err'); el.disabled = false; }
+      return;
+    }
     case 'logout': {
       try { await api('/api/me', { method: 'PUT', auth: true, body: { cart: CART, fav: FAV } }); } catch {}
       signOutLocal(); dlg('acD').close(); return;
@@ -1443,6 +1458,9 @@ async function boot() {
   if (!location.hash) history.replaceState(null, '', '#v=home');
 }
 boot();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+window.addEventListener('offline', () => toast('İnternet bağlantısı kəsildi', 'err'));
+window.addEventListener('online', () => { toast('Bağlantı bərpa olundu'); refreshProducts(); });
 
 </script>
 </body>
