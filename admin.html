@@ -109,6 +109,7 @@ tr.cl{cursor:pointer}tr.cl:hover td{background:var(--sf2)}td.n{text-align:right;
   <span class="gt">Kataloq</span>
   <button id="t_p" onclick="tab('p')"><span data-ic="list"></span>Məhsullar</button>
   <button id="t_a" onclick="newP()"><span data-ic="plus"></span>Məhsul əlavə et</button>
+  <button id="t_b" onclick="tab('b')"><span data-ic="plus"></span>Toplu əlavə</button>
   <button id="t_k" onclick="tab('k')"><span data-ic="store"></span>Kateqoriyalar</button>
   <span class="gt">Mağaza</span>
   <button id="t_v" onclick="tab('v')"><span data-ic="eye"></span>Vitrin</button>
@@ -126,6 +127,7 @@ tr.cl{cursor:pointer}tr.cl:hover td{background:var(--sf2)}td.n{text-align:right;
 <section id="s_c" class="c"></section>
 <section id="s_p"></section>
 <section id="s_a" class="c"><h3 id="ft">Yeni məhsul</h3><div id="pf"></div></section>
+<section id="s_b" class="c"></section>
 <section id="s_k" class="c"></section>
 <section id="s_v"></section>
 <section id="s_s" class="c"><h3>Tənzimləmələr</h3>
@@ -213,8 +215,8 @@ function drawAll(){ro();rh();rk();ru();rr();rc();rvt();if(CUR==="p")rp()}
 async function start(){try{await loadAll()}catch(e){if(T)msg(e.message);return}
  $("lg").hidden=true;$("ap").hidden=false;$("fs").innerHTML=`<option value="">Bütün statuslar</option>`+Object.entries(STS).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");drawAll();ls();tab(CUR)}
 async function reload(){try{await loadAll();drawAll();msg("Məlumatlar yeniləndi")}catch(e){msg(e.message)}}
-const TABS={d:"Panel",o:"Sifarişlər",u:"Müştərilər",r:"Rəylər",c:"Kuponlar",p:"Məhsullar",a:"Məhsul əlavə et",k:"Kateqoriyalar",v:"Vitrin",s:"Tənzimləmələr"};
-function tab(t){CUR=t;for(const k in TABS){$("s_"+k).hidden=k!==t;$("t_"+k).className=k===t?"on":""}$("pt").textContent=t==="a"&&ED?"Məhsulu redaktə et":TABS[t];if(t==="p")rp();if(t==="k")rk();if(t==="d")rh();scrollTo(0,0)}
+const TABS={d:"Panel",o:"Sifarişlər",u:"Müştərilər",r:"Rəylər",c:"Kuponlar",p:"Məhsullar",a:"Məhsul əlavə et",b:"Toplu əlavə",k:"Kateqoriyalar",v:"Vitrin",s:"Tənzimləmələr"};
+function tab(t){CUR=t;for(const k in TABS){$("s_"+k).hidden=k!==t;$("t_"+k).className=k===t?"on":""}$("pt").textContent=t==="a"&&ED?"Məhsulu redaktə et":TABS[t];if(t==="p")rp();if(t==="k")rk();if(t==="b")rb();if(t==="d")rh();scrollTo(0,0)}
 
 const fp=p=>p.pr>0?p.pr:((p.cny*CFG.rate)*(1+CFG.margin/100)+p.kg*CFG.cargo)*(1+CFG.cust/100);
 const wa=p=>{let d=String(p||"").replace(/\D/g,"");if(d[0]==="0")d="994"+d.slice(1);return d};
@@ -390,6 +392,21 @@ async function sv(){const b={link:F.link.trim(),zh:F.zh.trim(),az:F.az.trim(),c:
  if(b.skus.length&&!b.cny)b.cny=Math.min(...b.skus.map(x=>x.cny).filter(x=>x>0));
  if(!b.link||!(b.az||b.zh)||!(b.cny||b.pr))return msg("Link, ad və qiymət lazımdır");
  try{await api("/admin/products"+(ED?"/"+ED:""),{method:ED?"PUT":"POST",body:b});PR=(await api("/admin/products")).list;await lc();ED=null;F=blank();tab("p");msg("Saytda yerləşdirildi")}catch(e){msg(e.message)}}
+/* ===== toplu əlavə ===== */
+let BT=null;
+function rb(){const cs=(CAT||[]).map(c=>c.name);$("s_b").innerHTML=`<h3>Toplu məhsul əlavə et</h3><p style="opacity:.7">Taobao/Tmall linklərini yapışdırın (hər sətirdə bir link). Hər link üçün ad, şəkillər, variantlar və qiymət avtomatik gətirilir, Azərbaycan dilinə tərcümə olunur və saytda yerləşdirilir. Əvvəl əlavə olunmuş məhsullar silinmir, təkrar linklər keçilir. Səhifəni bağlasanız da proses serverdə davam edir.</p>
+<label>Kateqoriya<select id="b_c">${(cs.length?cs:["Digər"]).map(x=>`<option>${esc(x)}</option>`).join("")}</select></label>
+<label>Orta çəki (kq)<input id="b_kg" type="number" step="0.1" value="0.5"></label>
+<label>Linklər<textarea id="b_l" rows="10" placeholder="https://item.taobao.com/item.htm?id=...\nhttps://detail.tmall.com/item.htm?id=..."></textarea></label>
+<div class="row"><button id="b_go" onclick="bgo()">Hamısını əlavə et</button><button class="g" onclick="bst()">Dayandır</button></div>
+<div id="b_s" style="margin-top:12px"></div>`;bpoll()}
+async function bgo(){const l=$("b_l").value.trim();if(!l)return msg("Link yapışdırın");
+ try{const j=await api("/admin/bulk-add",{method:"POST",body:{links:l,c:$("b_c").value,kg:+$("b_kg").value||0.5}});msg(j.total+" link növbəyə qoyuldu");bpoll()}catch(e){msg(e.message)}}
+async function bst(){try{await api("/admin/bulk-stop",{method:"POST",body:{}});msg("Dayandırılır…")}catch(e){msg(e.message)}}
+async function bpoll(){clearTimeout(BT);if(CUR!=="b")return;
+ try{const j=await api("/admin/bulk-status");const e=$("b_s");if(!e)return;
+  e.innerHTML=j.total?`<b>${j.running?"Gedir…":"Bitdi"}</b> ${j.done}/${j.total} · əlavə olundu: ${j.ok} · keçildi (artıq var): ${j.skip} · xəta: ${j.fail}${j.errors.length?`<details><summary>Xətalar</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(j.errors.join("\n"))}</pre></details>`:""}`:"";
+  if(j.running)BT=setTimeout(bpoll,3000);else if(j.total&&j.ok){PR=(await api("/admin/products")).list;await lc()}}catch(x){}}
 /* ===== müştərilər ===== */
 let UQ="",UO=new Set();
 function ru(){$("s_u").innerHTML=`<div class="row"><input placeholder="Axtar: ad, e-poçt, telefon" value="${esc(UQ)}" oninput="UQ=this.value;rul()"><button class="g" onclick="csvU()">${svg("down")}Excel (CSV)</button></div><div class="c"><div class="tw"><table><thead><tr><th>Müştəri</th><th>Telefon</th><th class="n">Sifariş</th><th class="n">Xərclədi</th><th>Səbət</th><th>Son aktivlik</th></tr></thead><tbody id="ul"></tbody></table></div></div>`;rul()}

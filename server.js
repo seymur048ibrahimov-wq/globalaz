@@ -363,6 +363,40 @@ app.post('/api/fetch',auth,async(q,r)=>{const link=await expand(canon(q.body&&q.
  try{const raw=await rawAny(link);const p=parseItem(raw);if(p.title)out={...p,link,via:'api',actor:raw.__actor||AA}}catch(e){apiError=e.message}
  if(out){try{if(out.desc)out.desc=await tr(out.desc)}catch{}out.opts=await trOpts(out.opts);out.attrs=await trAttrs(out.attrs||[]);if(out.shop&&/[\u4e00-\u9fff]/.test(out.shop)){try{out.shop=await tr(out.shop)}catch{}}if(out.brand&&CJK.test(out.brand)){try{out.brand=s(await tr(out.brand),60)}catch{}}return r.json(out)}
  try{r.json({...await lookup(link),via:'page',apiError})}catch(e){r.json({link,title:'',img:'',cny:0,blocked:true,via:'page',apiError})}});
+// ---- Toplu əlavə: link siyahısı arxa planda məhsullara çevrilir (mövcud məhsullar toxunulmaz qalır, təkrar linklər keçilir) ----
+const BJ={running:false,total:0,done:0,ok:0,skip:0,fail:0,errors:[],stop:false};
+async function bulkOne(raw0,cat,kg){
+ const link=await expand(canon(raw0));if(!link)throw new Error('Düzgün link deyil');
+ const id=itemId(link);
+ if(id&&db.products.some(p=>itemId(p.link)===id))return 'skip';
+ const raw=await rawAny(link);const j=parseItem(raw);
+ if(!j.title)throw new Error('Məlumat gəlmədi');
+ let az='';try{az=await tr(j.title)}catch{}
+ let desc=j.desc||'';if(desc){try{desc=await tr(desc)}catch{}}
+ const opts=await trOpts(j.opts||[]),attrs=await trAttrs(j.attrs||[]);
+ let shop=j.shop||'';if(CJK.test(shop)){try{shop=await tr(shop)}catch{}}
+ let brand=j.brand||'';if(CJK.test(brand)){try{brand=s(await tr(brand),60)}catch{}}
+ const imgs=[...new Set([j.img,...(j.imgs||[])].filter(Boolean))];
+ if(!imgs.length||!j.cny)throw new Error('Şəkil və ya qiymət tapılmadı');
+ db.products.unshift({id:uid(),...clean({link,zh:j.title,az:az||j.title,c:cat,img:imgs[0],imgs:imgs.slice(1),cny:j.cny,kg,desc,opts,attrs,shop,brand,sold:j.sold||0,cnyOrig:j.cnyOrig||0,skus:j.skus||[],video:j.video||'',dimgs:j.dimgs||[]})});
+ save();return 'ok'}
+app.post('/api/admin/bulk-add',auth,(q,r)=>{
+ if(BJ.running)return r.status(409).json({error:'Əvvəlki toplu əlavə hələ davam edir'});
+ const b=q.body||{},seen=new Set(),links=[];
+ for(const m of String(b.links||'').split(/\s+/)){const c=canon(m);if(c&&!seen.has(c)){seen.add(c);links.push(c)}}
+ if(!links.length)return r.status(400).json({error:'Düzgün link tapılmadı'});
+ if(links.length>1000)return r.status(400).json({error:'Bir dəfəyə ən çox 1000 link'});
+ const cat=s(b.c,40)||'Digər',kg=Math.max(0.01,+b.kg||0.5);
+ Object.assign(BJ,{running:true,total:links.length,done:0,ok:0,skip:0,fail:0,errors:[],stop:false});
+ let i=0;
+ const worker=async()=>{while(!BJ.stop){const k=i++;if(k>=links.length)return;
+  try{const x=await bulkOne(links[k],cat,kg);if(x==='skip')BJ.skip++;else BJ.ok++}
+  catch(e){BJ.fail++;if(BJ.errors.length<50)BJ.errors.push(links[k].slice(0,90)+' → '+String(e.message).slice(0,140))}
+  BJ.done++}};
+ Promise.all([worker(),worker(),worker()]).catch(e=>console.error('bulk:',e)).finally(()=>{BJ.running=false});
+ r.json({ok:true,total:links.length})});
+app.get('/api/admin/bulk-status',auth,(q,r)=>r.json(BJ));
+app.post('/api/admin/bulk-stop',auth,(q,r)=>{BJ.stop=true;r.json({ok:true})});
 app.post('/api/admin/taobao-test',auth,async(q,r)=>{const link=await expand(canon(q.body&&q.body.url));if(!link)return r.status(400).json({error:'Düzgün link daxil edin'});
  const o={configured:!!AK,actor:AA,id:itemId(link)};
  try{const j=await rawAny(link);o.actor=j.__actor||AA;o.parsed=parseItem(j);o.raw=s(JSON.stringify(j),6000)}catch(e){o.error=e.message}r.json(o)});
