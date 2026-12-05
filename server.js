@@ -44,7 +44,7 @@ function remoteSoon(){if(!REMOTE||!remoteReady||remoteT)return;remoteT=setTimeou
 const remoteFlush=async()=>{if(remoteT){clearTimeout(remoteT);remoteT=null}await Promise.race([remotePush(),new Promise(r=>setTimeout(r,12000))])};
 let saveT=null;const saveSoon=()=>{if(!saveT)saveT=setTimeout(()=>{saveT=null;try{save()}catch(e){console.error('save:',e.message)}},4000)};
 const uid=()=>crypto.randomBytes(5).toString('hex'),s=(x,n=200)=>String(x==null?'':x).slice(0,n);
-db.settings=db.settings||{};db.products=db.products||[];db.orders=db.orders||[];db.users=db.users||{};db.reviews=db.reviews||[];db.coupons=db.coupons||[];db.banners=db.banners||[];db.stats=db.stats||{};db.stats.q=db.stats.q||{};db.stats.days=db.stats.days||{};
+db.settings=db.settings||{};db.products=db.products||[];db.orders=db.orders||[];db.users=db.users||{};db.reviews=db.reviews||[];db.coupons=db.coupons||[];db.campaigns=db.campaigns||[];db.banners=db.banners||[];db.stats=db.stats||{};db.stats.q=db.stats.q||{};db.stats.days=db.stats.days||{};
 const today=()=>new Date().toISOString().slice(0,10);
 const day=()=>{const k=today(),D=db.stats.days;if(!D[k]){D[k]={v:0,u:0,o:0,r:0};const ks=Object.keys(D).sort();while(ks.length>180)delete D[ks.shift()]}return D[k]};if(!db.secret){db.secret=crypto.randomBytes(24).toString('hex');save()}
 const sig=e=>crypto.createHmac('sha256',db.secret).update(String(e)).digest('hex').slice(0,32);
@@ -61,6 +61,9 @@ const DEFCATS=[['Qadın geyimləri','women'],['Kişi geyimləri','men'],['Ayaqqa
 const cats=()=>Array.isArray(db.cats)&&db.cats.length?db.cats:DEFCATS;
 const hist=(o,k,v,n)=>{(o.hist=o.hist||[]).push({t:new Date().toISOString(),k,v:s(v,80),n:s(n||'',200)})};
 const app=express();app.set('trust proxy',1);
+// CORS: Total Admin (GitHub Pages) GlobalAz admin API-sinə müraciət edə bilsin
+const CORS_OK=new Set(['https://seymur048ibrahimov-wq.github.io',...String(E.CORS_ORIGINS||'').split(',').map(x=>x.trim()).filter(Boolean)]);
+app.use('/api',(q,r,n)=>{const o=q.get('origin');if(o&&(CORS_OK.has(o)||/^http:\/\/localhost(:\d+)?$/.test(o))){r.set('Access-Control-Allow-Origin',o);r.set('Vary','Origin');r.set('Access-Control-Allow-Headers','content-type,x-token');r.set('Access-Control-Allow-Methods','GET,POST,PUT,PATCH,DELETE,OPTIONS');r.set('Access-Control-Max-Age','86400')}if(q.method==='OPTIONS')return r.sendStatus(204);n()});
 app.use((q,r,n)=>{r.set('X-Content-Type-Options','nosniff');r.set('Referrer-Policy','strict-origin-when-cross-origin');n()});
 // Daimi saxlama qoşulmayıbsa admin dəyişiklikləri yadda qalmazdı — səssizcə itirmək əvəzinə açıq xəta qaytarırıq
 app.use('/api/admin',(q,r,n)=>{if(persistFail&&q.method!=='GET')return r.status(503).json({error:'Daimi saxlama qoşulmayıb — dəyişiklik yadda qalmaz. 1–2 dəqiqə sonra yenidən cəhd edin'});n()});
@@ -288,19 +291,19 @@ app.post('/api/orders',rl(8,6e4),async(q,r)=>{const b=q.body||{};const gu=await 
  if(s(b.coupon,30).trim()){const c=cpFind(b.coupon),x=cpCalc(c,sub);if(x.err)return r.status(400).json({error:x.err});disc=x.disc;coupon=c.code;c.used=(c.used||0)+1}
  const total=+(sub-disc).toFixed(2),no='GA-'+Date.now().toString(36).toUpperCase()+crypto.randomBytes(1).toString('hex').toUpperCase();
  const o={id:uid(),uid:gu.uid,email:gu.email,gname:gu.name,no,date:new Date().toISOString(),name:s(b.name).trim(),phone:s(b.phone,40).trim(),city:s(b.city,80).trim(),address:s(b.address,300).trim(),cnote:s(b.cnote,300),items,sub,disc,coupon,total,pm:b.pm==='card'?'card':'cod',status:'new',pay:'none',track:'',note:'',cost:0,taobaoNo:'',agentSent:false,hist:[]};
- hist(o,'status','new','Müştəri sifariş verdi');db.orders.unshift(o);
+ hist(o,'status','new','Müştəri sifariş verdi');cpgGive(o,gu);db.orders.unshift(o);
  const u=touch(gu);if(!u.name)u.name=o.name;if(!u.phone)u.phone=o.phone;u.cart=[];
  if(!(u.addr||[]).some(a=>a.address===o.address&&a.phone===o.phone)){u.addr=[{id:uid(),name:o.name,phone:o.phone,city:o.city,address:o.address},...(u.addr||[])].slice(0,8)}
  const d=day();d.o=(d.o||0)+1;d.r=+((d.r||0)+total).toFixed(2);save();
- r.json({ok:true,no:o.no,total})});
-const myOut=o=>({no:o.no,date:o.date,sub:o.sub||o.total,disc:o.disc||0,total:o.total,status:o.status,pay:o.pay,pm:o.pm||'',track:o.track,name:o.name,phone:o.phone,city:o.city,address:o.address,steps:(o.hist||[]).filter(h=>h.k==='status').map(h=>({t:h.t,v:h.v})),items:o.items.map(i=>({src:i.pid||'',sk:i.sk,n:i.n,opt:i.opt||'',q:i.q,u:i.u,img:i.img||''}))});
+ r.json({ok:true,no:o.no,total,reward:o.reward?{title:o.reward.title,text:o.reward.text,pending:true}:null})});
+const myOut=o=>({reward:o.reward&&!o.reward.revoked?{title:o.reward.title,text:o.reward.text,link:o.reward.link||'',code:o.status!=='new'&&o.status!=='cancel'?o.reward.code:'',pending:o.status==='new'}:null,no:o.no,date:o.date,sub:o.sub||o.total,disc:o.disc||0,total:o.total,status:o.status,pay:o.pay,pm:o.pm||'',track:o.track,name:o.name,phone:o.phone,city:o.city,address:o.address,steps:(o.hist||[]).filter(h=>h.k==='status').map(h=>({t:h.t,v:h.v})),items:o.items.map(i=>({src:i.pid||'',sk:i.sk,n:i.n,opt:i.opt||'',q:i.q,u:i.u,img:i.img||''}))});
 app.get('/api/my-orders',async(q,r)=>{const gu=await gUser(q);if(!gu)return r.status(401).json({error:'Giriş tələb olunur'});
  r.json({list:db.orders.filter(o=>o.uid===gu.uid).slice(0,60).map(myOut)})});
 // Müştəri yalnız hələ işlənməyə başlamamış ("yeni") sifarişini ləğv edə bilər
 app.post('/api/my-orders/:no/cancel',rl(10,6e4),async(q,r)=>{const gu=await gUser(q);if(!gu)return r.status(401).json({error:'Giriş tələb olunur'});
  const o=db.orders.find(x=>x.no===q.params.no&&x.uid===gu.uid);if(!o)return r.status(404).json({error:'Sifariş tapılmadı'});
  if(o.status!=='new')return r.status(409).json({error:'Sifariş artıq işlənir. Ləğv üçün bizimlə əlaqə saxlayın'});
- o.status='cancel';hist(o,'status','cancel','Müştəri ləğv etdi');save();r.json({ok:true,order:myOut(o)})});
+ o.status='cancel';cpgBack(o);hist(o,'status','cancel','Müştəri ləğv etdi');save();r.json({ok:true,order:myOut(o)})});
 app.get('/api/track/:no',(q,r)=>{const o=db.orders.find(x=>x.no===q.params.no);if(!o)return r.status(404).json({error:'Tapılmadı'});r.json({status:o.status,pay:o.pay,track:o.track})});
 
 // ---- Admin ----
@@ -310,7 +313,7 @@ app.post('/api/login',rl(20,6e4),(q,r)=>{const f=fails[q.ip]||{n:0,t:0};if(f.n>=
  delete fails[q.ip];r.json({token:mk()})});
 app.get('/api/orders',auth,(q,r)=>r.json({list:db.orders}));
 app.patch('/api/orders/:id',auth,(q,r)=>{const o=db.orders.find(x=>x.id===q.params.id);if(!o)return r.status(404).json({error:'Tapılmadı'});const b=q.body||{};
- if(b.status!=null&&s(b.status,20)!==o.status){o.status=s(b.status,20);hist(o,'status',o.status,b.hn)}
+ if(b.status!=null&&s(b.status,20)!==o.status){o.status=s(b.status,20);if(o.status==='cancel')cpgBack(o);hist(o,'status',o.status,b.hn)}
  if(b.pay!=null&&s(b.pay,10)!==(o.pay||'none')){o.pay=s(b.pay,10);hist(o,'pay',o.pay)}
  if(b.track!=null&&s(b.track,80)!==(o.track||'')){o.track=s(b.track,80);hist(o,'track',o.track)}
  if(b.taobaoNo!=null&&s(b.taobaoNo,60)!==(o.taobaoNo||'')){o.taobaoNo=s(b.taobaoNo,60);hist(o,'taobao',o.taobaoNo,'Taobao sifariş nömrəsi')}
@@ -344,6 +347,24 @@ app.get('/api/admin/reviews',auth,(q,r)=>r.json({list:db.reviews.map(v=>{const p
 app.patch('/api/admin/reviews/:id',auth,(q,r)=>{const v=db.reviews.find(x=>x.id===q.params.id);if(!v)return r.status(404).json({error:'Tapılmadı'});const b=q.body||{};if(b.hid!=null)v.hid=!!b.hid;if(b.reply!=null)v.reply=s(b.reply,400).trim();save();r.json({ok:true})});
 app.delete('/api/admin/reviews/:id',auth,(q,r)=>{db.reviews=db.reviews.filter(x=>x.id!==q.params.id);save();r.json({ok:true})});
 // ---- Kuponların idarəsi ----
+/* ---- Kampaniyalar (Total Admin): GlobalAz sifarişi → YouTaxi pulsuz gediş kodu ----
+   Kod sifariş "yeni" statusdan çıxanda (admin təsdiqləyəndə) müştəriyə görünür; sifariş ləğv olunsa kod hovuza qayıdır. */
+const cpgOn=(c,now)=>c&&c.on!==false&&(!c.start||now>=c.start)&&(!c.end||now<=c.end);
+const cpgMatch=(c,items,total)=>{if(c.minTotal&&total<c.minTotal)return false;const kw=(c.kw||[]).map(k=>String(k).toLowerCase()).filter(Boolean);if(!kw.length)return true;
+ return items.some(i=>{const p=db.products.find(x=>x.id===i.pid)||{};const t=((i.n||'')+' '+(p.c||'')+' '+(p.zh||'')).toLowerCase();return kw.some(k=>t.includes(k))})};
+const cpgGive=(o,gu)=>{const now=Date.now();for(const c of db.campaigns){if(!cpgOn(c,now)||!cpgMatch(c,o.items,o.total))continue;
+ if(c.perUser!==0&&(c.given||[]).filter(g=>g.uid===gu.uid&&!g.back).length>=(c.perUser||1))continue;const code=(c.codes||[]).shift();if(!code)continue;
+ (c.given=c.given||[]).push({code,uid:gu.uid,no:o.no,t:now});o.reward={cid:c.id,app:c.app||'youtaxi',title:s(c.title,80),text:s(c.rewardText||c.text,200),code,link:s(c.link,300)};return}};
+const cpgBack=o=>{if(!o.reward||o.reward.revoked)return;const c=db.campaigns.find(x=>x.id===o.reward.cid);if(c){const g=(c.given||[]).find(x=>x.no===o.no&&x.code===o.reward.code);if(g&&!g.back){g.back=true;(c.codes=c.codes||[]).unshift(o.reward.code)}}o.reward={...o.reward,revoked:true}};
+const cpgOut=c=>({...c,codes:undefined,left:(c.codes||[]).length,givenN:(c.given||[]).filter(g=>!g.back).length,given:(c.given||[]).slice(-200)});
+app.get('/api/campaigns',(q,r)=>{const now=Date.now();r.json({list:db.campaigns.filter(c=>cpgOn(c,now)&&(c.codes||[]).length).map(c=>({id:c.id,title:c.title,text:c.text,emoji:c.emoji||'🎁',minTotal:c.minTotal||0,kw:c.kw||[],end:c.end||0}))})});
+app.get('/api/admin/campaigns',auth,(q,r)=>r.json({list:db.campaigns.map(cpgOut)}));
+app.put('/api/admin/campaigns/:id',auth,(q,r)=>{const b=q.body||{},id=s(q.params.id,40).replace(/[^A-Za-z0-9_-]/g,'');if(!id)return r.status(400).json({error:'ID yoxdur'});
+ let c=db.campaigns.find(x=>x.id===id);if(!c){c={id,codes:[],given:[],t:Date.now()};db.campaigns.unshift(c)}
+ Object.assign(c,{title:s(b.title,80),text:s(b.text,200),rewardText:s(b.rewardText,200),emoji:s(b.emoji,8)||'🎁',app:s(b.app,20)||'youtaxi',link:s(b.link,300),kw:(Array.isArray(b.kw)?b.kw:[]).slice(0,20).map(k=>s(k,40).trim()).filter(Boolean),minTotal:Math.max(0,+b.minTotal||0),perUser:b.perUser===0?0:Math.max(1,+b.perUser|0||1),start:+b.start||0,end:+b.end||0,on:b.on!==false});
+ if(Array.isArray(b.addCodes)){const have=new Set([...(c.codes||[]),...(c.given||[]).map(g=>g.code)]);for(const k of b.addCodes.slice(0,5000)){const x=s(k,40).trim().toUpperCase();if(x&&!have.has(x)){c.codes.push(x);have.add(x)}}}
+ save();r.json(cpgOut(c))});
+app.delete('/api/admin/campaigns/:id',auth,(q,r)=>{db.campaigns=db.campaigns.filter(x=>x.id!==q.params.id);save();r.json({ok:true})});
 app.get('/api/admin/coupons',auth,(q,r)=>r.json({list:db.coupons}));
 app.put('/api/admin/coupons',auth,(q,r)=>{const seen=new Set();db.coupons=(Array.isArray(q.body&&q.body.list)?q.body.list:[]).slice(0,100).map(c=>({code:s(c&&c.code,30).trim().toUpperCase().replace(/[^A-Z0-9_-]/g,''),type:c&&c.type==='fix'?'fix':'pct',val:Math.max(0,+(c&&c.val)||0),min:Math.max(0,+(c&&c.min)||0),max:Math.max(0,+(c&&c.max)|0),exp:/^\d{4}-\d{2}-\d{2}$/.test(String(c&&c.exp||''))?c.exp:'',used:Math.max(0,+(c&&c.used)|0),on:!(c&&c.on===false)})).filter(c=>c.code&&c.val>0&&(c.type==='fix'||c.val<=100)&&!seen.has(c.code)&&seen.add(c.code));save();r.json({ok:true,list:db.coupons})});
 // ---- Vitrin: elan zolağı, bannerlər, məlumat səhifələri, çatdırılma və ödəniş ----
@@ -429,7 +450,7 @@ process.on('uncaughtException',e=>console.error('uncaughtException:',e&&e.stack|
 // Render pulsuz planı 15 dəq. boş qalanda yatır — öz ünvanına vaxtaşırı sorğu göndərib oyaq saxlayır
 if(E.RENDER_EXTERNAL_URL)setInterval(()=>{fetch(E.RENDER_EXTERNAL_URL+'/healthz',{signal:AbortSignal.timeout(20000)}).catch(()=>{})},9*60*1000);
 for(const sg of['SIGTERM','SIGINT'])process.on(sg,async()=>{try{save()}catch{}try{await remoteFlush()}catch{}process.exit(0)});
-const normalize=()=>{db.settings=db.settings||{};db.products=db.products||[];db.orders=db.orders||[];db.users=db.users||{};db.reviews=db.reviews||[];db.coupons=db.coupons||[];db.banners=db.banners||[];db.stats=db.stats||{};db.stats.q=db.stats.q||{};db.stats.days=db.stats.days||{};if(!db.secret)db.secret=crypto.randomBytes(24).toString('hex')};
+const normalize=()=>{db.settings=db.settings||{};db.products=db.products||[];db.orders=db.orders||[];db.users=db.users||{};db.reviews=db.reviews||[];db.coupons=db.coupons||[];db.campaigns=db.campaigns||[];db.banners=db.banners||[];db.stats=db.stats||{};db.stats.q=db.stats.q||{};db.stats.days=db.stats.days||{};if(!db.secret)db.secret=crypto.randomBytes(24).toString('hex')};
 // Uzaq saxlamadan bazanı yükləyir. merge=true (sonradan qoşulma) olduqda arada gələn yerli sifarişlər itməsin deyə birləşdirilir
 const connectRemote=async merge=>{const r=await remoteLoad();
  if(r&&Array.isArray(r.products)){const loc=db;db=r;normalize();

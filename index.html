@@ -343,6 +343,7 @@ body{background:radial-gradient(900px 500px at 100% -10%,rgba(255,106,0,.09),tra
 .sw{border-radius:12px}
 .sg-mini{display:none}
 
+.rwd{margin:14px 0 4px;padding:14px;border-radius:14px;background:linear-gradient(135deg,rgba(255,194,14,.16),rgba(255,140,0,.08));border:1px solid rgba(255,194,14,.35);display:flex;flex-direction:column;gap:6px;text-align:left}.rwd b{font-size:15px}.rwd small{opacity:.75}.rwd .rc{display:flex;gap:8px;align-items:center}.rwd code{font-size:16px;font-weight:800;letter-spacing:1px;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.25)}
 </style>
 </head>
 <body>
@@ -1083,7 +1084,7 @@ async function placeOrder() {
       items: CART.map(i => ({ src: i.src, sk: i.sk, q: i.q, opt: i.opt, img: i.img }))
     } });
     CART = []; COUP = null; LS.set('cart', CART); paintCounts(); syncSoon();
-    $('coB').innerHTML = `<div class="done"><div class="ok">${ic('check')}</div><h3>Sifarişiniz qəbul edildi</h3><p class="note">Sifariş nömrəniz</p><div class="no">${esc(r.no)}</div><p class="note">Ümumi məbləğ: ${fmt(r.total)}</p></div>`;
+    $('coB').innerHTML = `<div class="done"><div class="ok">${ic('check')}</div><h3>Sifarişiniz qəbul edildi</h3><p class="note">Sifariş nömrəniz</p><div class="no">${esc(r.no)}</div><p class="note">Ümumi məbləğ: ${fmt(r.total)}</p>${r.reward ? `<div class="rwd"><b>🎁 ${esc(r.reward.title || 'Hədiyyə qazandınız!')}</b><span>${esc(r.reward.text || '')}</span><small>Hədiyyə kodunuz sifariş təsdiqlənəndən sonra “Sifarişlərim” bölməsində görünəcək.</small></div>` : ''}</div>`;
     $('coF').innerHTML = `<button class="btn" data-act="orders">Sifarişlərimə bax</button>`;
     loadMe();
   } catch (e) { toast(e.message, 'err'); if (btn) btn.disabled = false; }
@@ -1109,6 +1110,7 @@ async function renderOrders() {
         <div class="steps${cancelled ? ' cx' : ''}">${steps}</div>
         <div class="note">${new Date(o.date).toLocaleDateString('az-AZ')} · Ödəniş: ${esc(PAY[o.pay] || o.pay)}${o.track ? ` · İzləmə: <b>${esc(o.track)}</b>` : ''}</div>
         ${o.items.map(i => `<div class="oi">${i.img ? `<img src="${esc(i.img)}" alt="">` : `<span class="ph">${ic('box')}</span>`}<div><b>${esc(i.n)}</b><div class="note">${esc(i.opt || '')} · ${i.q} əd · ${fmt(i.u)}</div></div></div>`).join('')}
+        ${o.reward ? `<div class="rwd"><b>🎁 ${esc(o.reward.title || 'Hədiyyə')}</b><span>${esc(o.reward.text || '')}</span>${o.reward.code ? `<div class="rc"><code>${esc(o.reward.code)}</code><button class="ghost" data-act="copy-rw" data-code="${esc(o.reward.code)}">Kopyala</button></div>${o.reward.link ? `<a class="btn sm" href="${esc(o.reward.link)}" target="_blank" rel="noopener">Tətbiqi aç</a>` : ''}` : `<small>Kod sifariş təsdiqlənəndən sonra burada görünəcək</small>`}</div>` : ''}
         <ul class="hl">${o.disc ? `<li><span>Endirim</span><b>−${fmt(o.disc)}</b></li>` : ''}<li><span>Cəmi</span><b>${fmt(o.total)}</b></li></ul>
         ${o.status === 'new' ? `<button class="ghost" data-act="cancel-order" data-no="${esc(o.no)}">Sifarişi ləğv et</button>` : ''}
       </div>`;
@@ -1354,6 +1356,7 @@ async function action(name, el) {
     case 'inc': case 'dec': return cartChange(+el.dataset.i, name === 'inc' ? 1 : -1);
     case 'rm': return cartChange(+el.dataset.i, 0);
     case 'orders': return openOrders();
+    case 'copy-rw': { try { await navigator.clipboard.writeText(el.dataset.code); toast('Kod kopyalandı'); } catch (e) { toast(el.dataset.code); } break; }
     case 'cancel-order': {
       if (!confirm('Bu sifarişi ləğv etmək istəyirsiniz?')) return;
       try { await api('/api/my-orders/' + enc(el.dataset.no) + '/cancel', { method: 'POST', auth: true }); toast('Sifariş ləğv edildi'); renderOrders(); }
